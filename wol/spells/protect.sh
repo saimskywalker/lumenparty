@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Protect — PreToolUse guard for Bash. Runs for the main session and every
 # subagent, deterministically, at zero token cost. Judges every simple
-# command the line would run (see unwrap.sh) and denies:
-#   1. reading or copying secret files;
+# command the line would run (see lib/unwrap.pl) and denies:
+#   1. reading or copying secret files (a glob by the files it matches);
 #   2. local merges; pushes to or from a protected branch, in any refspec
-#      form; mirror / --all / delete / wildcard pushes; production tag pushes;
+#      form, or with no refspec where the checkout or git config would send
+#      it there; mirror / --all / delete / wildcard pushes; production tags;
 #   3. merges and ref writes through gh api (REST or GraphQL) or curl;
 #   4. `gh pr merge` without a number, for another repo, or refused by the
 #      Crystal Gate (every merge in the line is gated);
@@ -22,9 +23,13 @@ fail_closed() {
 }
 trap fail_closed EXIT
 # shellcheck source=/dev/null
-source "$(dirname "$0")/../lib.sh"
-raw="$(jq -r '.tool_input.command // empty')"
+source "$(dirname "$0")/../lib/common.sh"
+input="$(cat)"
+raw="$(jq -r '.tool_input.command // empty' <<<"$input")"
 [[ -z "$raw" ]] && exit 0
+# The shell's working folder (it can be a worktree on another branch).
+here_dir="$(jq -r '.cwd // empty' <<<"$input")"
+[[ -d "$here_dir" ]] || here_dir="$PROJECT"
 # Judge what would really run: Unwrap prints one line per simple command,
 # "<queued><TAB><words>", with wrappers, prefixes and quoting removed.
 deny() {
@@ -32,7 +37,7 @@ deny() {
     '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:$r}}'
   exit 0
 }
-tagged="$("$WOL/spells/unwrap.sh" <<<"$raw")" || deny "the command could not be read; write it out plainly."
+tagged="$(perl "$WOL/lib/unwrap.pl" <<<"$raw")" || deny "the command could not be read; write it out plainly."
 [[ -z "$tagged" ]] && exit 0
 grep -q '^!' <<<"$tagged" && deny "the command nests too deeply to be checked; write it out plainly."
 cmd="$(cut -f2- <<<"$tagged")"
@@ -50,7 +55,7 @@ hasi() { grep -Eiq -- "^($1)" <<<"$cmd"; }
 # when the line could push or merge.
 seg='(^|[;&|(]|then|do)[[:space:]]*(command[[:space:]]+)?'
 if grep -Eqi '\b(push|merge)\b' <<<"$raw"; then
-  if grep -Eq "${seg}\"?\\\$[A-Za-z_{(]" <<<"$raw" || grep -Eq '^[^[:space:]=]*[$`]' <<<"$cmd"; then
+  if grep -Eq "${seg}\"?\\\$[A-Za-z_{(]" <<<"$raw" || grep -Eq '^([^[:space:]=]*|git [^ ]*|gh [^ ]*|gh [^ ]+ [^ ]*)[$`]' <<<"$cmd"; then
     deny "a command held in a variable cannot be checked; write the git/gh command out in full."
   fi
 fi
@@ -67,6 +72,7 @@ while IFS= read -r l; do
   [[ -z "$l" ]] && continue
   read -ra w <<<"$l"
   c0="${w[0]}"; pat=0; exempt=0; msg=0; skipnext=0; candnext=0; envarg=0
+  [[ "$c0" =~ ^[A-Za-z_][A-Za-z0-9_]*\+?=(.+)$ ]] && cands+="${BASH_REMATCH[1]}"$'\n'
   case "$c0" in grep|egrep|fgrep|rg|ag|ack) pat=1 ;; echo|printf|ls|test|'['|'[[') exempt=1 ;; git|gh|lumenparty|wol|slow.sh|sh|bash|zsh|dash|ksh|eval|watch) msg=1 ;; esac
   [[ "$c0" == git && "${w[1]:-}" == grep ]] && pat=1
   for ((k = 1; k < ${#w[@]}; k++)); do
@@ -93,7 +99,14 @@ while IFS= read -r l; do
     cands+="$a"$'\n'
   done
 done <<<"$cmd"
-hits="$(grep -Ei -- "(${secret})" <<<"${cands//$X/ }" | grep -Eiv -- "(${WOL_SECRET_OK})" || true)"
+# A glob is judged by the files it matches (cat .en?, cat android/*.properties).
+globbed=""
+while IFS= read -r g; do
+  [[ "$g" == *[*?[]* ]] || continue
+  [[ "$g" == \~/* ]] && g="$HOME/${g#\~/}"
+  globbed+="$(cd "$here_dir" && shopt -s nocaseglob && compgen -G "${g//\*\*/*}" || true)"$'\n'
+done <<<"$cands"
+hits="$(grep -Ei -- "(${secret})" <<<"${cands//$X/ }"$'\n'"$globbed" | grep -Eiv -- "(${WOL_SECRET_OK})" || true)"
 [[ -n "$hits" ]] && deny "secret files are never read or copied by the crew."
 
 # 2. protected branches: no local merge, no push to them or from them,
@@ -103,10 +116,29 @@ while IFS= read -r l; do
   grep -Eq -- '(^|[[:space:]])--abort([[:space:]]|$)' <<<"$l" \
     || deny "no local merge; branches move by rebase, protected branches only by a gated PR merge."
 done < <(lines 'git[[:space:]]+merge([[:space:]]|$)')
+# Where a refspec (from the line or from git config) writes. git also reads
+# heads/main as refs/heads/main and tags/x as a tag.
+check_ref() {
+  local r="$1"
+  case "$r" in *'$'* | *'`'*) deny "a refspec held in a variable cannot be checked; write the branch name out." ;; esac
+  [[ "$r" == :* || "$r" == +:* ]] && deny "mirror, --all, --prune and ref-deleting pushes are not allowed."
+  [[ "$r" == *'*'* ]] && deny "a wildcard refspec pushes many branches at once; name the branch."
+  grep -Eq "^\+?([^:]*:)?((refs/)?heads/)?(${WOL_PROTECTED})$" <<<"$r" \
+    && deny "no push to a protected branch; it moves only by a gated PR merge."
+  grep -Eq "refs/tags/|^\+?tags/|:tags/|^\+?([^:]*:)?(${WOL_PROD_TAG})$" <<<"$r" \
+    && deny "a production tag ships to users; the owner pushes it (skill: cid)."
+  return 0
+}
+# A push that names no branch goes where the checkout and git config say.
+moved='(^|[[:space:];&|({])(cd|pushd|checkout|switch|worktree)([[:space:]]|$)|[[:space:]](-C|--git-dir|--work-tree)([[:space:]=]|$)|branch[[:space:]][^;&|]*(-u|--set-upstream-to|--track)'
+pushcfg='remote\.[^[:space:]=]+\.(push|mirror)|push\.default|branch\.[^[:space:]=]+\.merge'
 cur="$(git -C "$PROJECT" rev-parse --abbrev-ref HEAD 2>/dev/null || echo '?')"
+cwd_cur="$(git -C "$here_dir" rev-parse --abbrev-ref HEAD 2>/dev/null || echo '?')"
 while IFS= read -r l; do
   [[ -z "$l" ]] && continue
   grep -Eqx "(${WOL_PROTECTED})" <<<"$cur" && deny "no push while checked out on $cur."
+  grep -Eqx "(${WOL_PROTECTED})" <<<"$cwd_cur" && deny "no push while checked out on $cwd_cur."
+  grep -Eiq "$pushcfg" <<<"$raw" && deny "a push in a line that changes where pushes go cannot be checked; name the branch."
   read -ra w <<<"$l"
   pos=(); byrepo=0; skip=0
   for ((k = 2; k < ${#w[@]}; k++)); do
@@ -126,24 +158,32 @@ while IFS= read -r l; do
     esac
   done
   first=1; (( byrepo )) && first=0
+  named=0
   for ((k = first; k < ${#pos[@]}; k++)); do
     r="${pos[k]//$X/ }"
-    case "$r" in *'$'* | *'`'*) deny "a refspec held in a variable cannot be checked; write the branch name out." ;; esac
-    [[ "$r" == :* || "$r" == +:* ]] && deny "mirror, --all, --prune and ref-deleting pushes are not allowed."
-    [[ "$r" == *'*'* ]] && deny "a wildcard refspec pushes many branches at once; name the branch."
-    grep -Eq "^\+?([^:]*:)?(refs/heads/)?(${WOL_PROTECTED})$" <<<"$r" \
-      && deny "no push to a protected branch; it moves only by a gated PR merge."
-    grep -Eq "refs/tags/|^\+?([^:]*:)?(${WOL_PROD_TAG})$" <<<"$r" \
-      && deny "a production tag ships to users; the owner pushes it (skill: cid)."
+    check_ref "$r"
+    [[ "$r" == HEAD || "$r" == @ ]] || named=1
   done
+  (( named )) && continue
+  grep -Eq -- "$moved" <<<"$raw" \
+    && deny "a push without a branch name after a checkout, cd or git -C cannot be checked; name the branch."
+  while read -r key val; do
+    case "$key" in
+      remote.*.mirror) [[ "$val" == true ]] && deny "this repository's git config makes every push a mirror push." ;;
+      remote.*.push) check_ref "$val" ;;
+      push.default)
+        [[ "$val" == matching ]] && deny "push.default=matching pushes every branch, protected ones included; name the branch."
+        [[ "$val" == upstream || "$val" == tracking ]] && check_ref "$(git -C "$here_dir" config --get "branch.$cwd_cur.merge" || true)" ;;
+    esac
+  done < <(git -C "$here_dir" config --get-regexp '^(remote\..*\.(push|mirror)|push\.default)$' 2>/dev/null || true)
 done < <(lines 'git[[:space:]]+(push|send-pack)([[:space:]]|$)')
 
 # 3. merges and ref writes outside the gate: gh api (REST and GraphQL), curl
 while IFS= read -r l; do
   [[ -z "$l" ]] && continue
-  grep -Eiq '/merge|/git/refs|/git/tags|/releases|/protection|/dispatches' <<<"$l" \
-    && deny "gh api calls that merge, move refs, tag, release or dispatch are not allowed."
-  grep -Eiq '(-X|--method)[[:space:]=]*(PUT|PATCH|DELETE)' <<<"$l" && grep -Eiq 'repos/' <<<"$l" \
+  grep -Eiq '/merge|/git/refs|/git/tags|/releases|/protection|/dispatches|/branches/[^[:space:]]*/rename' <<<"$l" \
+    && deny "gh api calls that merge, move refs, rename branches, tag, release or dispatch are not allowed."
+  grep -Eiq '(-X|--method)[[:space:]=]*(PUT|PATCH|DELETE)' <<<"$l" && grep -Eiq 'repos/|repositories/' <<<"$l" \
     && deny "write calls to the repository API are not allowed."
   if grep -Eq '(^|[[:space:]])graphql([[:space:]]|$)' <<<"$l"; then
     grep -Eiq 'mergePullRequest|enablePullRequestAutoMerge|updateRefs?|createRef|deleteRef|mergeBranch|createCommitOnBranch|updatePullRequestBranch' <<<"$l" \

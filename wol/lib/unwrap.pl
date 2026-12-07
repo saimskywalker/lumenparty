@@ -1,23 +1,26 @@
-#!/usr/bin/env bash
+#!/usr/bin/env perl
 # Unwrap — reads a shell command on stdin and prints every simple command
-# that would run, one per line, as "<queued><TAB><words>":
+# that would run, one per line, as "<queued><TAB><words>". Called by Protect;
+# it reads nothing but stdin and `git config` (for aliases), and writes
+# nothing but stdout.
 #   queued  1 when it runs inside the Slow queue (lumenparty slow '...'), else 0
 #   words   the command's words with shell quoting removed (Perl's
 #           Text::ParseWords), joined by one space; whitespace inside a word
 #           becomes \x1f, so a quoted message never looks like a command
 # It splits on ; && || | & newlines, ( ) { } if/then/while/do and !; reads
 # into sh|bash|zsh -c, eval, $(...), backticks, <(...), here-docs,
-# here-strings and literal pipes into a shell or an interpreter, one-liners
-# (python -c, perl -e, node -e, awk ...), find -exec, the Slow wrapper and
-# git aliases; and removes prefixes (env, sudo, nice, nohup, timeout, xargs,
-# command, exec, time ...) and git's global options. A runner prefix
+# here-strings and literal pipes into a shell, source or an interpreter
+# (also as /dev/stdin or a process substitution), one-liners (python -c,
+# perl -e, node -e, awk ...), find -exec, trap, tmux, su -c and other
+# commands that run a string, the Slow wrapper, git aliases, gh alias set
+# and shell aliases set in the same line; removes prefixes (env, sudo, nice,
+# nohup, timeout, xargs, command, exec, time ...) and git's global options;
+# and looks for git or gh behind any other wrapper (arch, setsid, script).
+# The command name is lowercased: GIT runs git on macOS. A runner prefix
 # (bundle exec, npx, fvm, dart run ...) adds a second line without it.
 # A line "!<TAB>..." means "too deeply nested to check".
-# A guard rail, not a full shell: a script file, a shell alias or a binary on
-# PATH stays out of sight.
-exec perl -x "$0" "$@"
-: <<'PERL'
-#!perl
+# A guard rail, not a full shell: a script file, an alias from your shell
+# profile or a binary on PATH stays out of sight.
 use strict;
 use warnings;
 use Text::ParseWords qw(shellwords);
@@ -25,9 +28,9 @@ open STDERR, '>', '/dev/null';
 
 my $MAXDEPTH = 10;
 my $MAXWORK = 400;
-my ($work, @out, %line_alias) = (0);
+my ($work, $nfd, @out, %line_alias, %sh_alias, %psub) = (0, 63);
 my %SHELL = map { $_ => 1 } qw(sh bash zsh dash ksh mksh ash yash fish);
-my $INTERP = qr/^(?:python[0-9.]*|pypy[0-9.]*|perl[0-9.]*|node|nodejs|ruby|deno|bun|php|osascript|awk|gawk|mawk|nawk|lua|luajit|Rscript|tclsh|groovy)$/;
+my $INTERP = qr/^(?:python[0-9.]*|pypy[0-9.]*|perl[0-9.]*|node|nodejs|ruby|deno|bun|php|osascript|awk|gawk|mawk|nawk|lua|luajit|Rscript|tclsh|groovy)$/i;
 my %RESERVED = map { $_ => 1 } ('!', '{', '}', 'if', 'then', 'elif', 'else', 'do', 'while', 'until', 'coproc');
 my %GIT_BUILTIN = map { $_ => 1 } qw(add am apply archive bisect blame branch bundle cat-file check-ignore
   checkout cherry cherry-pick clean clone commit config describe diff difftool fetch for-each-ref
@@ -35,6 +38,12 @@ my %GIT_BUILTIN = map { $_ => 1 } qw(add am apply archive bisect blame branch bu
   pull push range-diff rebase reflog remote repack reset restore rev-list rev-parse revert rm send-pack
   shortlog show show-ref sparse-checkout stash status submodule switch symbolic-ref tag update-ref var
   version worktree);
+# Commands that run a quoted string as a command, or their standard input.
+my %RUNS_TEXT = map { $_ => 1 } qw(trap su script tmux screen flock ssh xterm at batch);
+# Commands whose arguments name a program without running it.
+my %NAMES_ONLY = map { $_ => 1 } qw(echo printf grep egrep fgrep rg ag ack man which whereis type help info
+  apropos brew apt apt-get dnf yum apk pacman port);
+my $STDIN_PATH = qr{^/dev/(?:stdin|fd/0)$|^/proc/self/fd/0$};
 
 sub base { my $x = shift; $x =~ s{.*/(?=.)}{}; return $x; }
 sub sq { my $s = shift; $s =~ s/'/'\\''/g; return "'$s'"; }
@@ -177,8 +186,11 @@ sub scan {
     if (($c eq '<' || $c eq '>') && substr($s, $i + 1, 1) eq '(') {
       my $e = find_close($s, $i + 2);
       if ($e < 0) { $seg->{text} .= substr($s, $i); last }
-      analyze(substr($s, $i + 2, $e - $i - 2), $q, $d + 1) unless $quiet;
-      $seg->{text} .= '/dev/fd/63'; $i = $e + 1; next;
+      my $inner = substr($s, $i + 2, $e - $i - 2);
+      analyze($inner, $q, $d + 1) unless $quiet;
+      my $fd = '/dev/fd/' . $nfd--;
+      $psub{$fd} = literal_of_text($inner, $d + 1) if $c eq '<';
+      $seg->{text} .= $fd; $i = $e + 1; next;
     }
     if ($c eq '#' && ($seg->{text} eq '' || $seg->{text} =~ /\s$/)) {
       my $e = index($s, "\n", $i); $i = $e < 0 ? $n : $e; next;
@@ -306,20 +318,28 @@ sub runner {
 
 sub command {
   my ($q, $d, $stdin, @all) = @_;
-  my (%alias, @w, @redir);
+  my (%alias, %expanded, @w, @redir);
   for (my $k = 0; $k < @all; $k++) {    # redirections move to the end of the line
     my $x = $all[$k];
     next if $x eq '<<HEREDOC';
     if ($x =~ /^\d*<<<$/) { $k++; next }
     next if $x =~ /^\d*<<</;
-    if ($x =~ /^\d*(?:>>|>\||<>|&>>|&>|>&|<&|>|<)$/) { push @redir, $x, $all[++$k] // ''; next }
-    if ($x =~ /^(\d*(?:>>|&>>|&>|>&|<&|>|<))(.+)$/s) { push @redir, $1, $2; next }
+    my ($op, $to);
+    if ($x =~ /^\d*(?:>>|>\||<>|&>>|&>|>&|<&|>|<)$/) { ($op, $to) = ($x, $all[++$k] // '') }
+    elsif ($x =~ /^(\d*(?:>>|&>>|&>|>&|<&|>|<))(.+)$/s) { ($op, $to) = ($1, $2) }
+    if (defined $op) {
+      push @redir, $op, $to;
+      $stdin = $psub{$to} if $op =~ /^0?<$/ && defined $psub{$to};
+      next;
+    }
     push @w, $x;
   }
   while (@w) {    # reserved words, assignments, transparent prefixes
+    $w[0] = lc $w[0] unless $w[0] =~ /=/;    # GIT runs git on macOS
     my $c = $w[0];
     my $b = base($c);
     if ($RESERVED{$c}) { shift @w; next }
+    if (defined $sh_alias{$c} && !$expanded{$c}++) { splice @w, 0, 1, words_of($sh_alias{$c}); next }
     if ($c =~ /^[A-Za-z_][A-Za-z0-9_]*\+?=/) { last if @w == 1; shift @w; next }
     if ($b eq 'command') { last if @w > 1 && $w[1] =~ /^-[vV]/; shift @w; shift @w while @w && $w[0] eq '-p'; next }
     if ($b =~ /^(?:builtin|nohup|chronic|unbuffer|noglob)$/) { shift @w; next }
@@ -361,8 +381,21 @@ sub command {
   return unless @w;
   my $b = base($w[0]);
   if ($b =~ /^git-(push|merge|send-pack)$/) { splice @w, 0, 1, 'git', $1; $b = 'git' }
+  @w = gh_flags_last(@w) if $b eq 'gh';
   emit($q, @w, @redir) unless $b eq 'git';
 
+  if ($b eq 'alias') { for (@w[1 .. $#w]) { $sh_alias{$1} = $2 if /^([^=\s]+)=(.*)$/s } return }
+  if ($b eq 'gh' && @w > 3 && $w[1] eq 'alias' && $w[2] eq 'set') {    # judge what the alias would run
+    my @a = grep { !/^-/ } @w[3 .. $#w];
+    my $shell = grep { /^(?:-s|--shell)$/ } @w;
+    if (@a > 1) { my $x = $a[1]; analyze(($shell || $x =~ s/^!//) ? $x : "gh $x", $q, $d + 1) }
+    return;
+  }
+  if ($b eq 'source' || $b eq '.') {
+    my $f = $w[1] // '';
+    analyze($f =~ $STDIN_PATH ? $stdin : $psub{$f}, $q, $d + 1);
+    return;
+  }
   if (($b eq 'lumenparty' || $b eq 'wol') && @w > 1 && $w[1] eq 'slow') { analyze(join(' ', @w[2 .. $#w]), 1, $d + 1); return }
   if ($b eq 'slow.sh') { analyze(join(' ', @w[1 .. $#w]), 1, $d + 1); return }
   if ($b eq 'eval') { analyze(join(' ', @w[1 .. $#w]), $q, $d + 1); return }
@@ -390,6 +423,8 @@ sub command {
     }
     if ($cflag) { analyze($w[$i], $q, $d + 1) if $i < @w; return }
     if ($i < @w && !$sflag && $w[$i] ne '-') {
+      if (defined $psub{ $w[$i] }) { analyze($psub{ $w[$i] }, $q, $d + 1); return }
+      if ($w[$i] =~ $STDIN_PATH) { analyze($stdin, $q, $d + 1); return }
       my $s = base($w[$i]);
       command($q, $d + 1, $stdin, @w[$i .. $#w]) if $s =~ /^(?:slow\.sh|lumenparty|wol)$/;
       return;    # a script file: out of sight
@@ -428,10 +463,32 @@ sub command {
     $r[0] =~ s/^(\@?[^@]+)\@.*$/$1/;
     $r[0] = $bin{ $r[0] } // $r[0];
     command($q, $d + 1, $stdin, @r);
+    return;
   }
+  if ($RUNS_TEXT{$b}) {
+    analyze($_, $q, $d + 1) for grep { /\s/ } @w[1 .. $#w];
+    analyze($stdin, $q, $d + 1) if $b eq 'at' || $b eq 'batch';
+  }
+  return if $NAMES_ONLY{$b};
+  for my $k (1 .. $#w) {    # an unknown wrapper: arch, setsid, strace, sandbox-exec ...
+    next unless base(lc $w[$k]) =~ /^(?:git|gh|git-(?:push|merge|send-pack))$/;
+    command($q, $d + 1, undef, @w[$k .. $#w]);
+    last;
+  }
+}
+
+# gh takes -R / --repo before the subcommand too (gh pr -R x merge 1): move it last.
+sub gh_flags_last {
+  my ($gh, @w) = @_;
+  my (@keep, @moved); my $pos = 0;
+  while (@w) {
+    my $x = shift @w;
+    if ($pos < 2 && $x =~ /^(?:-R|--repo)$/) { push @moved, $x, shift(@w) // '' }
+    elsif ($pos < 2 && $x =~ /^(?:-R.|--repo=)/) { push @moved, $x }
+    else { push @keep, $x; $pos++ unless $x =~ /^-/ }
+  }
+  return ($gh, @keep, @moved);
 }
 
 analyze(do { local $/; <STDIN> }, 0, 0);
 print "$_\n" for @out;
-__END__
-PERL

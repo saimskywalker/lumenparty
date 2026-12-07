@@ -6,7 +6,7 @@
 #   old big file is never punished for being touched, only for growing.
 set -euo pipefail
 # shellcheck source=/dev/null
-source "$(dirname "$0")/../lib.sh"
+source "$(dirname "$0")/../lib/common.sh"
 f="$(jq -r '.tool_input.file_path // empty')"
 [[ -z "$f" || ! -f "$f" ]] && exit 0
 grep -Eq "\.(${WOL_LOC_EXT})$" <<<"$f" || exit 0

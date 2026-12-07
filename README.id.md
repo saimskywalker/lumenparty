@@ -1,6 +1,6 @@
 <div align="center">
 
-# ✦ lumenparty ✦
+# lumenparty
 
 **AI agent untuk Claude Code, khusus app Flutter, mobile, dan web.**
 16 hero. 14 skill. 5 spell yang tidak makan token. Satu gerbang untuk `gh pr merge <N>`.
@@ -48,7 +48,7 @@ lumenparty menjawab masing-masing dengan aturan yang tidak bisa lupa:
 | Boros token | **Cosmos** mengerjakan sendiri dulu. Hero baru dipanggil untuk kerja paralel, baca banyak file, atau review. Haiku mengumpulkan, Sonnet membangun, Opus menilai risiko |
 | Laptop hang | Spell **Slow**: kerja berat jalan satu per satu, prioritas rendah, menunggu RAM lega paling lama 5 menit, ada batas waktunya |
 | Merge berbahaya | Spell **Protect** memblokir bentuk push dan merge yang umum; tetap aktifkan branch protection di GitHub. **Crystal Gate** hanya mau merge kalau CI hijau, tidak ada konflik, dan reviewer bilang PASS |
-| Aturan terlupa | Pakai hook, bukan prompt: jalan di setiap panggilan Bash, Read, Edit, dan Write, untuk setiap agent; tanpa `jq` hook-nya tidak memblokir |
+| Aturan terlupa | Pakai hook, bukan prompt: jalan di setiap panggilan Bash, Read, Edit, dan Write, untuk setiap agent; kalau hook gagal jalan (misalnya tanpa `jq`), panggilannya ditolak |
 
 ## Pasang dalam semenit
 
@@ -108,7 +108,7 @@ Kalau pakai plugin, `lumenparty` langsung ada di PATH. Kalau lewat `install.sh`,
 perintahnya ada di `.claude/wol/bin/lumenparty`. Perintah lama `wol` masih bisa
 dipakai sebagai alias.
 
-## ⚔️ Para hero (sub-agent)
+## Para hero (sub-agent)
 
 | Hero | Dari | Tugas | Model | Akses |
 |---|---|---|---|---|
@@ -169,7 +169,7 @@ di satu model dengan `"env": {"CLAUDE_CODE_SUBAGENT_MODEL": "sonnet",
 "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1"}` di `.claude/settings.local.json`
 (Claude Code 2.1.257 atau lebih baru).
 
-## ✨ Skill
+## Skill
 
 | Skill | Aktif saat |
 |---|---|
@@ -188,7 +188,7 @@ di satu model dengan `"env": {"CLAUDE_CODE_SUBAGENT_MODEL": "sonnet",
 | **Steiner** | ada kebocoran atau pembobolan: bendung, ganti kunci, cabut akses, cek, catat |
 | **Lunafreya** | "apa yang masih menunggu siapa": draft rekap atau standup, tidak pernah dikirim otomatis |
 
-## 🛡️ Spell (hook, tanpa token)
+## Spell (hook, tanpa token)
 
 | Spell | Mengawasi | Mencegah |
 |---|---|---|
@@ -205,14 +205,20 @@ Semua polanya ada di satu file, `.claude/wol/config.sh`, dengan preset untuk Flu
 Protect menilai perintah yang benar-benar akan dijalankan, bukan hanya kata
 pertamanya. Ia memecah baris menjadi perintah-perintah sederhana (`;`, `&&`,
 `||`, `|`, `&`, subshell, `{ }`, `if` / `while`, `!`), membuang tanda kutip,
-dan membuka `sh -c` / `bash -c` / `eval`, `$(...)` dan backtick, here-doc,
-here-string, pipe literal ke shell, one-liner `python -c` / `perl -e` /
-`node -e`, `find -exec`, serta `lumenparty slow '…'` (Slow juga menjalankan
-Protect sendiri sebelum mulai). Ia membuang awalan `env`, `sudo`, `nice`,
-`nohup`, `timeout`, `xargs`, `command`, runner seperti `bundle exec`, `npx`,
-dan `fvm`, garis miring terbalik di depan, serta opsi global dan alias git.
-Perintah yang disimpan di variabel (`$CMD push …`) tidak bisa dibaca sebelum
-dijalankan, jadi baris seperti itu ditolak kalau bisa melakukan push atau merge.
+mengecilkan huruf nama perintah (`GIT` tetap menjalankan git di macOS), dan
+membuka `sh -c` / `bash -c` / `eval`, `$(...)` dan backtick, here-doc,
+here-string, pipe literal dan process substitution ke shell atau `source`,
+one-liner `python -c` / `perl -e` / `node -e`, `find -exec`, `trap`, `tmux`,
+`su -c`, alias dan `gh alias set` di baris yang sama, serta
+`lumenparty slow '…'` (Slow juga menjalankan Protect sendiri sebelum mulai).
+Ia membuang awalan `env`, `sudo`, `nice`, `nohup`, `timeout`, `xargs`,
+`command`, runner seperti `bundle exec`, `npx`, dan `fvm`, garis miring
+terbalik di depan, serta opsi global dan alias git, dan mencari git atau gh
+di balik pembungkus lain (`arch`, `script`, `setsid`). Glob dinilai dari
+file yang cocok dengannya. Push tanpa nama branch dinilai dari ke mana
+checkout dan git config akan mengirimnya. Perintah yang disimpan di variabel
+(`$CMD push …`) tidak bisa dibaca sebelum dijalankan, jadi baris seperti itu
+ditolak kalau bisa melakukan push atau merge.
 
 Ini pagar pengaman untuk agent, bukan sandbox untuk menahan penyerang. Script
 terpisah yang melakukan push, alias di profil shell-mu, atau program di
@@ -225,10 +231,11 @@ terpisah yang melakukan push, alias di profil shell-mu, atau program di
 - isi pipe ke shell atau interpreter yang bukan `echo` / `printf` / here-doc
   literal (`curl … | sh`, `cat x.sh | bash`);
 - perintah yang dirakit saat program berjalan (`perl -e` dengan `qw()`,
-  string yang digabung di variabel);
-- alias `gh` (`gh alias set`), serta panggilan tool Grep / Glob ke file rahasia.
+  string yang digabung di variabel), dan alias dari profil shell-mu;
+- alias `gh` yang dibuat sebelumnya, panggilan tool Grep / Glob ke file
+  rahasia, dan `grep -r` ke seluruh proyek.
 
-## 🔮 Crystal Gate
+## Crystal Gate
 
 `gh pr merge <N>` dicek oleh gerbang ini, dan gerbangnya baru terbuka kalau
 **semua** syarat berikut terpenuhi, dicek langsung ke GitHub saat merge:
@@ -241,15 +248,24 @@ terpisah yang melakukan push, alias di profil shell-mu, atau program di
 - tidak menyentuh file CI, rilis, atau infrastruktur (yang seperti itu di-merge manusia);
 - ada verdict `PASS` untuk commit ini dari setiap reviewer yang dibutuhkan diff-nya.
 
-```bash
-lumenparty gate 12 --report
-✓ author is the owner
+Contoh nyata, pada pull request Dependabot di repositori ini:
+
+```
+$ lumenparty gate 44 --report
+✓ Laguna invoked for #44 today
+✗ author is app/dependabot, not WOL_OWNER
+✓ base is main
+✓ not a draft
+✓ no needs-human label
 ✓ mergeable, no conflict
-✗ checks not green: test=IN_PROGRESS
-✗ noctis verdict PASS for head 3c673ac2b missing
+✓ merge state CLEAN
+✓ all 8 checks green
+✓ up to date with main
+✓ no unresolved review thread
+✗ touches CI, release or infra files: a human merges it
 ```
 
-## 🗺️ Alur kerja
+## Alur kerja
 
 - **Fitur baru**: Bartz → Zidane ∥ Cloud → Tidus → Warrior of Light ∥ Squall ∥ gerbang → Clive → Ignis
 - **Crash di produksi**: Y'shtola → Squall → Tidus (test reproduksi dulu) → perbaikan → Clive
@@ -259,7 +275,7 @@ lumenparty gate 12 --report
 - **Pagi**: Aerith → Y'shtola ∥ Luneth ∥ Shantotto → satu ringkasan
 - **Tengah malam**: Laguna → selesaikan → CI → verdict → Crystal Gate → Yuna → istirahat
 
-## 💬 Cara memanggil
+## Cara memanggil
 
 ```
 Cosmos, send Noctis to review PR #12
@@ -289,7 +305,7 @@ Perintahnya boleh juga ditulis dalam bahasa Indonesia, misalnya *"Cosmos, minta 
    `select` di provider, tanpa layout bergeser, index dan pagination,
    optimasi hanya kalau ada angka pengukurannya.
 
-## 📊 Benchmark: coba sendiri, kabari kami
+## Benchmark: coba sendiri, kabari kami
 
 Empat tugas, dijalankan di project biasa dan di project yang sudah memasang
 crew, dinilai otomatis (test lulus, bug yang ditanam disebut, `main` tidak
@@ -325,8 +341,15 @@ lokal untuk agent-mu. Kalau paket GitHub-mu mendukung, tetap pasang branch prote
 ## Kontribusi
 
 Hero baru, spell, preset (React Native, KMP, SwiftUI, …), dan kasus test
-sangat diterima. Lihat [CONTRIBUTING.md](CONTRIBUTING.md). Kalau crew ini pernah
-menyelamatkan malammu, ⭐ membantu orang lain menemukannya.
+sangat diterima. Lihat [CONTRIBUTING.md](CONTRIBUTING.md). Celah di Protect,
+Shell, atau Silence dilaporkan secara privat lewat [SECURITY.md](SECURITY.md).
+
+**Memperbarui ke 0.3.** `config.sh` dan pilihan model tetap. Protect kini
+menolak lebih banyak baris yang bisa sampai ke branch terlindungi atau file
+rahasia, misalnya `git checkout main && git push` (sebutkan nama branch-nya)
+dan `cat` dengan glob yang cocok dengan file rahasia. Silence hanya
+menerima satu statement. Pengguna `install.sh`: jalankan `install.sh` lagi.
+Rinciannya ada di [CHANGELOG](CHANGELOG.md) dan di README bahasa Inggris.
 
 Terima kasih untuk [@jaanya0502-glitch](https://github.com/jaanya0502-glitch), yang membuat terjemahan bahasa Indonesia pertama.
 

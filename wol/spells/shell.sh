@@ -12,7 +12,7 @@ fail_closed() {
 }
 trap fail_closed EXIT
 # shellcheck source=/dev/null
-source "$(dirname "$0")/../lib.sh"
+source "$(dirname "$0")/../lib/common.sh"
 f="$(jq -r '.tool_input.file_path // .tool_input.path // empty')"
 [[ -z "$f" ]] && exit 0
 secret="${WOL_SECRET_FILES:-}"; secret="${secret:+$secret|}${WOL_SECRET_ALWAYS}"
