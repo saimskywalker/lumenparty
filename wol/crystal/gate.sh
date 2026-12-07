@@ -15,7 +15,7 @@
 #   gate.sh <N> --report   every line, pass or fail
 set -uo pipefail
 # shellcheck source=/dev/null
-source "$(dirname "$0")/../lib.sh"
+source "$(dirname "$0")/../lib/common.sh"
 pr="${1:?usage: gate.sh <pr> [--report]}"
 report=0; [[ "${2:-}" == "--report" ]] && report=1
 fail=0

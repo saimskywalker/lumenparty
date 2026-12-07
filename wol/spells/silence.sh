@@ -20,11 +20,26 @@ deny() {
     '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:$r}}'
   exit 0
 }
-# strip comments and string literals before judging
-clean="$(perl -0pe "s/--[^\n]*//g; s{/\*.*?\*/}{}gs; s/'(?:[^']|'')*'/''/g" <<<"$sql")"
-first="$(tr '[:upper:]' '[:lower:]' <<<"$clean" | grep -Eo '[a-z]+' | head -1 || true)"
-[[ "$first" =~ ^(select|with|explain|show|values|table)$ ]] || deny "only SELECT / WITH / EXPLAIN / SHOW are allowed (got '$first')."
-grep -Eqi '\b(insert|update|delete|merge|drop|alter|truncate|create|grant|revoke|copy|vacuum|analyze|reindex|cluster|refresh|lock|call|do|listen|notify|prepare|execute|discard|reset)\b|\bset[[:space:]]+(role|session|local)|for[[:space:]]+(update|share|no[[:space:]]+key)|pg_(terminate|cancel)_backend|pg_sleep|set_config|lo_(import|export)|dblink|nextval|setval|into[[:space:]]+outfile' <<<"$clean" \
-  && deny "the query writes, locks, sleeps or changes the session."
-[[ "$(grep -o ';' <<<"$clean" | wc -l | tr -d ' ')" -le 1 ]] || deny "one statement per call."
+# Strip string literals, quoted names and comments in one left-to-right pass,
+# so a "--" inside a string cannot hide what follows it. Done twice: once
+# with standard SQL strings (Postgres), once with backslash escapes, "..."
+# strings and # comments (MySQL); both must pass.
+strip() {
+  BS="$1" perl -0pe '
+    my $str = $ENV{BS} ? qr/\x27(?:[^\x27\\]|\x27\x27|\\.)*\x27|"(?:[^"\\]|""|\\.)*"/s : qr/\x27(?:[^\x27]|\x27\x27)*\x27|"(?:[^"]|"")*"/;
+    my $com = $ENV{BS} ? qr/--[^\n]*|#[^\n]*|\/\*.*?\*\//s : qr/--[^\n]*|\/\*.*?\*\//s;
+    s{($str|`[^`]*`|\$([A-Za-z_]\w*|)\$.*?\$\2\$)|$com}{defined $1 ? " \x27\x27 " : " "}gse;
+  ' <<<"$sql"
+}
+judge() {
+  local clean="$1" first
+  first="$(tr '[:upper:]' '[:lower:]' <<<"$clean" | grep -Eo '[a-z]+' | head -1 || true)"
+  [[ "$first" =~ ^(select|with|explain|show|values|table)$ ]] || deny "only SELECT / WITH / EXPLAIN / SHOW are allowed (got '$first')."
+  grep -Eqi '\b(insert|update|delete|merge|drop|alter|truncate|create|grant|revoke|copy|vacuum|analyze|reindex|cluster|refresh|lock|call|do|listen|notify|prepare|execute|discard|reset)\b|\bset[[:space:]]+(role|session|local)|for[[:space:]]+(update|share|no[[:space:]]+key)|pg_(terminate|cancel)_backend|pg_sleep|pg_advisory[a-z_]*lock|\b(sleep|benchmark|get_lock)[[:space:]]*\(|set_config|lo_(import|export)|pg_read_(binary_)?file|pg_ls_dir|load_file|dblink|nextval|setval|into[[:space:]]+(outfile|dumpfile)' <<<"$clean" \
+    && deny "the query writes, locks, sleeps, reads server files or changes the session."
+  grep -Eq ';[[:space:]]*[^;[:space:]]' <<<"$clean" && deny "one statement per call."
+  return 0
+}
+judge "$(strip 0)"
+judge "$(strip 1)"
 exit 0

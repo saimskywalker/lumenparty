@@ -6,7 +6,7 @@ Fixes land on the latest minor release only.
 
 | Version | Supported |
 |---|---|
-| 0.2.x | Yes |
+| 0.3.x | Yes |
 | Older | No |
 
 ## Reporting a vulnerability

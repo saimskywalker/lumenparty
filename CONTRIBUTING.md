@@ -8,13 +8,17 @@ Thanks for joining the party.
   `tools/gen_skills.py`, run both, and commit the generated files with it.
   CI fails if they drift.
 - **A spell change needs a test case.** Add a line to `tests/cases.txt`
-  (`expected|bash|read|sql|input`) that fails before your change and passes
+  (`expected|tool|input`, tool `bash`, `read` or `sql`) that fails before your change and passes
   after, then run `tests/run.sh`.
 - **Shell stays portable**: bash 3.2 (macOS) and Linux, `shellcheck -S warning` clean.
 - **Least code that works** (skill: auron). No new dependencies for the
   spells beyond `jq`, `git`, `perl`.
 - **Project-agnostic.** No company, product or person names; patterns go in
   `wol/config.sh` or a preset, not hardcoded in a spell.
+- **Where code goes.** Entrypoints (hooks and commands) live in `bin/`,
+  `wol/spells/` and `wol/crystal/`; shared code in `wol/lib/` (`common.sh`
+  is sourced, `unwrap.pl` is the tokenizer Protect calls). The table in
+  [AGENTS.md](AGENTS.md) has the details.
 
 ## Good first contributions
 
@@ -31,8 +35,8 @@ merged. The `PR rules` check enforces these:
 
 - **Issue first.** Open an issue and wait until a maintainer labels it
   `accepted`, then write `Closes #N` in the pull request.
-- **Tests.** Every change to `bin/`, `hooks/`, the `.sh` and `.json` files in
-  `wol/`, `install.sh`, `uninstall.sh` or a `bench/tasks/*/check.sh` needs a
+- **Tests.** Every change to `bin/`, `hooks/`, the `.sh`, `.pl` and `.json`
+  files in `wol/`, `install.sh`, `uninstall.sh` or a `bench/tasks/*/check.sh` needs a
   test change under `tests/`. A bug fix needs a test that fails without the
   fix. Changes to heroes and skills (`tools/gen_*.py` and the generated
   files) and to the benchmark runner and fixture do not.

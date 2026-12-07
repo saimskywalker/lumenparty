@@ -3,8 +3,9 @@
 # machine sleep, and (only if WOL_SHUTDOWN=1, macOS) power it off in 60 s.
 #   rest.sh          do it
 #   rest.sh --dry    say what would happen, change nothing
+set -uo pipefail
 # shellcheck source=/dev/null
-source "$(dirname "$0")/../lib.sh"
+source "$(dirname "$0")/../lib/common.sh"
 ROOT="$PROJECT"
 DRY=0; [[ "${1:-}" == "--dry" ]] && DRY=1
 say() { echo "Rest: $*"; }

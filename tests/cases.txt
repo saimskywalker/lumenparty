@@ -218,3 +218,53 @@ deny|bash|flutter run --dart-define-from-file .env && cat .env
 deny|bash|grep API_KEY .env
 deny|bash|awk 1 .env.prod
 deny|bash|sed -n p .env.local
+# bypasses found in the 0.3.0 audit
+deny|bash|GIT push origin main
+deny|bash|/USR/BIN/GIT push origin main
+deny|bash|gh pr -R other/repo merge 12 --squash
+deny|bash|gh pr --repo=other/repo merge 12
+deny|bash|bash -c 'git "$@"' _ push origin main
+deny|bash|p() { git "$@"; }; p push origin main
+deny|bash|bash /dev/stdin <<< 'git push origin main'
+deny|bash|bash <(echo 'git push origin main')
+deny|bash|bash < <(echo 'git push origin main')
+deny|bash|source <(echo 'git push origin main')
+deny|bash|. /dev/stdin <<< 'git push origin main'
+deny|bash|git push origin HEAD:heads/main
+deny|bash|git push origin heads/main
+deny|bash|git push origin HEAD:tags/v1.2.3
+deny|bash|git -c remote.origin.push=HEAD:main push origin
+deny|bash|git -c push.default=matching push origin
+deny|bash|git config remote.origin.push HEAD:main && git push origin
+deny|bash|git checkout main && git push origin HEAD
+deny|bash|cd ../app && git push
+deny|bash|git -C ../app push
+deny|bash|gh alias set mm 'pr merge 12 --admin'
+deny|bash|gh api -X PUT repositories/123/contents/x -f branch=main
+deny|bash|gh api -X POST repos/acme/app/branches/main/rename -f new_name=old
+deny|bash|F=android/key.properties; cat "$F"
+deny|bash|F=$(echo .env); cat $F
+deny|bash|arch -arm64 git push origin main
+deny|bash|script -q /dev/null git push origin main
+deny|bash|tmux new -d 'git push origin main'
+deny|bash|trap 'git push origin main' EXIT
+deny|bash|at now <<< 'git push origin main'
+allow|bash|git push -u origin HEAD
+allow|bash|git checkout -b feature/x && git push -u origin feature/x
+allow|bash|gh pr view 12 -R acme/app
+allow|bash|bash <(echo 'echo hi')
+allow|bash|alias ll='ls -l'
+allow|bash|brew upgrade git gh
+allow|bash|gh api repos/acme/app/branches/main
+deny|sql|select '--', 1; delete from users
+deny|sql|select "--"; delete from users
+deny|sql|select $$'$$; delete from users; select '$$'
+deny|sql|select '\''; delete from users; select '1'
+deny|sql|select pg_advisory_lock(1)
+deny|sql|select sleep(10)
+deny|sql|select 1; select 2
+allow|sql|select 'it''s; fine' as x
+allow|sql|select id from users limit 5;
+deny|bash|setsid git push origin main
+deny|bash|su -c 'git push origin main'
+deny|bash|ssh build-host 'git push origin main'

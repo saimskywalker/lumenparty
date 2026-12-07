@@ -17,7 +17,7 @@ env:
   AUTHOR: ${{ github.event.pull_request.user.login }}
   # Spells, hooks and scripts that run. Not code: agents/ and skills/ (generated prompts,
   # checked for drift by ci.yml), tools/, bench/run.sh, bench/fixture/ and docs.
-  CODE: '^(bin/|hooks/|wol/.*\.(sh|json)$|(install|uninstall)\.sh$|bench/tasks/[^/]+/check\.sh$)'
+  CODE: '^(bin/|hooks/|wol/.*\.(sh|pl|json)$|(install|uninstall)\.sh$|bench/tasks/[^/]+/check\.sh$)'
   TESTS: '^tests/'
   MAX_LINES: 400
 
@@ -59,8 +59,13 @@ jobs:
             hits="${hits}"$'\n'".shellcheckrc is changed"
           fi
           if [ -n "${hits//[[:space:]]/}" ]; then
-            echo "::error title=Lint suppression::Fix the finding instead of silencing it:"
-            echo "$hits"
+            echo "::error title=Lint suppression::Fix the finding instead of silencing it. The lines are listed in the log."
+            # File names and lines come from the PR. Stop workflow commands while
+            # printing them, so a name like "::error::x" is shown, not run.
+            token="$(openssl rand -hex 16)"
+            echo "::stop-commands::$token"
+            printf '%s\n' "$hits"
+            echo "::$token::"
             exit 1
           fi
 

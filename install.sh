@@ -32,9 +32,10 @@ cp "$SRC"/agents/*.md "$C/agents/"
 for d in "$SRC"/skills/*/; do n="$(basename "$d")"; mkdir -p "$C/skills/$n"; cp "$d/SKILL.md" "$C/skills/$n/"; done
 
 # spells, gate, presets; config only if absent
-mkdir -p "$W/spells" "$W/crystal" "$W/active" "$W/verdicts" "$W/presets" "$W/bin"
-cp "$SRC"/wol/spells/*.sh "$W/spells/"; cp "$SRC"/wol/crystal/*.sh "$W/crystal/"
-cp "$SRC/wol/lib.sh" "$SRC/wol/models.sh" "$SRC/wol/models.default" "$W/"; cp "$SRC/bin/lumenparty" "$SRC/bin/wol" "$W/bin/"
+mkdir -p "$W/spells" "$W/crystal" "$W/lib" "$W/active" "$W/verdicts" "$W/presets" "$W/bin"
+rm -f "$W/lib.sh" "$W/spells/unwrap.sh"   # the 0.2 layout
+cp "$SRC"/wol/spells/*.sh "$W/spells/"; cp "$SRC"/wol/crystal/*.sh "$W/crystal/"; cp "$SRC"/wol/lib/* "$W/lib/"
+cp "$SRC/wol/models.sh" "$SRC/wol/models.default" "$W/"; cp "$SRC/bin/lumenparty" "$SRC/bin/wol" "$W/bin/"
 cp "$SRC"/wol/presets/*.sh "$W/presets/"
 [[ -f "$W/thresholds.md" ]] || cp "$SRC/wol/thresholds.md" "$W/"
 if [[ ! -f "$W/config.sh" ]]; then
@@ -69,7 +70,7 @@ if (( ! team )); then
   mkdir -p "$(dirname "$ex")"; touch "$ex"
   add() { grep -qxF "$1" "$ex" || echo "$1" >>"$ex"; }
   grep -qxF "# lumenparty (personal)" "$ex" || printf "\n# lumenparty (personal)\n" >>"$ex"
-  add ".claude/wol/"; add ".claude/settings.local.json"
+  add ".claude/wol/"; add ".claude/settings.local.json"; add ".claude/settings.local.json.wol-backup"
   for f in "$SRC"/agents/*.md; do add ".claude/agents/$(basename "$f")"; done
   for d in "$SRC"/skills/*/; do add ".claude/skills/$(basename "$d")/"; done
 fi
