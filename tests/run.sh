@@ -178,7 +178,7 @@ rm -rf "$T/android" "$T/.claude/wol/stamp"
 PRW="$(mktemp -d)"
 awk '/- name: No lint suppressions/{f=1; next} f && /- name:/{exit} f && /run: \|/{r=1; next} r{sub(/^          /, ""); print}' \
   "$SRC/.github/workflows/pr-rules.yml" >"$PRW/step.sh"
-jq -n '[{filename: "::error title=Fake::x.sh", patch: "@@ -0,0 +1 @@\n+# shellcheck disable=SC2034"}]' >"$PRW/files.json"
+jq -n '[{filename: "::error title=Fake::x.sh", patch: "@@ -0,0 +1 @@\n+# shellcheck \("dis")able=SC2034"}]' >"$PRW/files.json"
 out="$(RUNNER_TEMP="$PRW" bash "$PRW/step.sh")"; rc=$?
 stop="$(grep -n '^::stop-commands::' <<<"$out" | cut -d: -f1)"; fake="$(grep -n 'title=Fake' <<<"$out" | cut -d: -f1)"
 tok="$(sed -n 's/^::stop-commands::\(.*\)$/\1/p' <<<"$out")"; resume="$(grep -nx "::${tok:-none}::" <<<"$out" | cut -d: -f1)"
