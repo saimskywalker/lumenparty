@@ -11,7 +11,7 @@
 # re-install or an update keeps your choice (install.sh runs `apply`).
 set -uo pipefail
 # shellcheck source=/dev/null
-source "$(cd "$(dirname "$0")" && pwd)/lib.sh"
+source "$(cd "$(dirname "$0")" && pwd)/lib/common.sh"
 DEFAULTS="$WOL/models.default"
 AGENTS="$PROJECT/.claude/agents"
 CONF="$STATE/config.sh"

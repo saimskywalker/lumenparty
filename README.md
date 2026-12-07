@@ -1,339 +1,354 @@
-<div align="center">
-
-# ✦ lumenparty ✦
+# lumenparty
 
 **English** · [Bahasa Indonesia](README.id.md)
 
-**AI agents for Claude Code, built for Flutter, mobile and web apps.**
-16 heroes. 14 skills. 5 spells that cost zero tokens. A gate for `gh pr merge <N>`.
+**A Claude Code crew for Flutter, mobile and web apps, with shell hooks that
+stop the agent before it pushes to `main`, prints a signing key or merges a
+red pull request.**
 
-[![ci](https://github.com/saimskywalker/lumenparty/actions/workflows/ci.yml/badge.svg)](https://github.com/saimskywalker/lumenparty/actions/workflows/ci.yml)
+16 subagents ("heroes") and 14 skills split the work: one writes the spec
+from Figma, one builds the screen, one writes the edge-case tests, one
+reviews payment code like an attacker. Underneath, plain bash hooks
+("spells") check every Bash, Read, Edit and Write call and every SQL query
+before it runs, and a queue keeps heavy builds from running in parallel. They cost no tokens, and when they cannot run they refuse
+instead of letting the call through. Merges go through a gate that reads the
+pull request live from GitHub.
+
+[![GitHub release](https://img.shields.io/github/v/release/saimskywalker/lumenparty)](https://github.com/saimskywalker/lumenparty/releases)
+[![CI](https://github.com/saimskywalker/lumenparty/actions/workflows/ci.yml/badge.svg)](https://github.com/saimskywalker/lumenparty/actions/workflows/ci.yml)
 [![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Claude Code](https://img.shields.io/badge/built%20for-Claude%20Code-d97757)](https://docs.anthropic.com/en/docs/claude-code)
+[![Claude Code](https://img.shields.io/badge/Claude%20Code-%E2%89%A5%202.1.295-d97757)](https://docs.anthropic.com/en/docs/claude-code)
+[![bash](https://img.shields.io/badge/bash-%E2%89%A5%203.2-4EAA25?logo=gnubash&logoColor=white)](#install)
 
-**Status:** maintained. Security fixes come first; other changes move more slowly.
+![macOS](https://img.shields.io/badge/macOS-supported-black?logo=apple)
+![Linux](https://img.shields.io/badge/Linux-supported-FCC624?logo=linux&logoColor=black)
+![telemetry: none](https://img.shields.io/badge/telemetry-none-success)
 
-> 「仲間たちよ、クリスタルが汝らを選んだ。集え——このコードに調和を取り戻すために。」
-> *"Party, the crystals have chosen you. Gather, and restore harmony to this code."*
+![Protect answering eight commands: pushes to main in three forms, a secret file through a glob, an admin merge and a full test suite are denied; a queued test and a feature-branch push are allowed](https://raw.githubusercontent.com/saimskywalker/lumenparty/main/doc/images/protect.png)
 
-</div>
+<sub>Protect's real answers, in a project with the `flutter` preset on a
+feature branch. Claude Code shows the agent the same reason text.</sub>
 
----
+[Install](#install) · [What it does](#what-it-does) · [Configuration](#configuration) · [Your data](#your-data) · [Upgrading to 0.3](#upgrading-to-03) · [Contributing](#contributing)
 
-You are **Cosmos**. You summon the heroes, and they fight for your codebase:
-one designs from Figma, one builds the screen, one dreams up every way it can
-break, one reviews your payments code like an attacker would, one reads your
-crash reports at dawn. Between them stand **spells**: plain shell hooks that
-block the mistakes an AI agent makes at 2 a.m. (a push to `main`, a full test
-suite on a laptop, a `cat` of your signing key) before they happen, and
-without spending a single token.
+## Install
 
-## Why
+Needs Claude Code 2.1.295 or later (for `"onFailure": "block"`, so a hook
+that cannot run blocks the call), `jq`, `git`, `perl`, and `gh` for the merge
+gate. macOS or Linux; Windows is not supported yet
+([#9](https://github.com/saimskywalker/lumenparty/issues/9)).
 
-AI coding agents are fast, and that is the problem. Left alone they:
-
-- **write too much code** (a library for a date picker, a helper that already exists);
-- **spend your tokens** spawning helpers for one-line changes;
-- **melt your laptop** with parallel `flutter test` and Gradle builds;
-- **merge things they should not**, and push where they should not;
-- **forget the rules** you wrote in a prompt three hours ago.
-
-lumenparty answers each one with something that cannot forget:
-
-| Problem | Answer |
-|---|---|
-| Too much code | **Auron**'s laziness ladder (reuse → stdlib → platform → minimal), and the **Mini** spell: soft 300, hard 500 lines per file |
-| Token burn | **Cosmos** works alone first; heroes only for parallel work, wide reads or reviews. Haiku gathers, Sonnet builds, Opus judges |
-| A frozen laptop | the **Slow** spell: one heavy job at a time, low priority, waits up to 5 minutes for free memory, time-limited |
-| Dangerous merges | the **Protect** spell blocks common push and merge forms; keep GitHub branch protection on; the **Crystal Gate** merges only when CI is green, there is no conflict, and the reviewers said PASS |
-| Forgotten rules | hooks, not prompts: they run on Bash, Read, Edit and Write calls, for every agent; without `jq` they do not block |
-
-## Summon them in 60 seconds
-
-**As a Claude Code plugin** (recommended), inside Claude Code:
+**As a plugin** (recommended), inside Claude Code:
 
 ```
 /plugin install lumenparty --marketplace saimskywalker/lumenparty
 ```
 
-On an older Claude Code, add the marketplace first:
-`/plugin marketplace add saimskywalker/lumenparty`, then
-`/plugin install lumenparty@lumenparty`.
-
-Then, in your app's folder, write the project's settings once (pick a preset):
+On an older Claude Code, add the marketplace first with
+`/plugin marketplace add saimskywalker/lumenparty`, then run
+`/plugin install lumenparty@lumenparty`. Then, in your app's folder, write the
+project settings once and summon the crew:
 
 ```bash
 lumenparty init flutter      # or: web | fullstack
 ```
 
-and say:
-
 ```
 Lumenparty, assemble!
 ```
 
-Plugin agents and skills are namespaced (`lumenparty:noctis`), so
-they never collide with your own. Settings and runtime state live in your
-project's `.claude/wol/`; commit `config.sh` to share it with your team.
+Plugin agents and skills are namespaced (`lumenparty:noctis`).
 
-**Without plugins** (a script install into one project):
+**Without plugins**, a script install into one project:
 
 ```bash
 git clone https://github.com/saimskywalker/lumenparty.git
 ./lumenparty/install.sh --preset flutter ~/code/my-app   # add --team to commit the crew
+./lumenparty/uninstall.sh ~/code/my-app                  # removes it again
 ```
 
 Personal by default: everything lands in `.claude/` and is hidden from git
-through `.git/info/exclude`. Remove it with `./uninstall.sh ~/code/my-app`.
+through `.git/info/exclude`. With `--team`, the hooks go to
+`.claude/settings.json` and nothing is hidden.
 
-Needs Claude Code 2.1.295 or later (for `"onFailure": "block"`, so a hook that
-cannot run blocks the call), `jq`, `git`, `perl`, and `gh` for the merge gate.
-macOS or Linux.
+| Command | What it does | Exit code |
+|---|---|:---:|
+| `lumenparty init <preset>` | writes `.claude/wol/config.sh` for this project | `1` on an unknown preset |
+| `lumenparty slow '<command>'` | runs a heavy command through the queue | the command's own; `126` when Protect refuses it, `124` at the time limit |
+| `lumenparty gate <pr> [--report]` | checks every Crystal Gate condition | `0` only when the merge may go ahead |
+| `lumenparty libra` | queue holder, heavy processes, free memory, recent Slow runs | `0` |
+| `lumenparty awake start` / `rest` | keep the machine awake, then wind down after Laguna's run | `0` |
+| `lumenparty models` | which model each hero runs on; `profile` / `set` change it | `1` on an unknown hero, model or profile |
 
-### The `lumenparty` command
+With the plugin, `lumenparty` is on your `PATH`; after `install.sh` it is
+`.claude/wol/bin/lumenparty`. `wol` is an alias.
 
-| Command | What it does |
-|---|---|
-| `lumenparty init <preset>` | writes `.claude/wol/config.sh` for this project |
-| `lumenparty slow '<command>'` | runs a heavy command through the queue |
-| `lumenparty gate <pr> --report` | shows every Crystal Gate condition for a PR |
-| `lumenparty libra` | queue holder, heavy processes, free memory, recent runs |
-| `lumenparty awake start` / `lumenparty rest` | Laguna's keep-awake and end-of-run |
-| `lumenparty models` | which model each hero runs on; `profile` / `set` to change it |
+## What it does
 
-With the plugin, `lumenparty` is on your PATH; after `install.sh` it is
-`.claude/wol/bin/lumenparty`. The old `wol` command still works as an alias.
+### Spells: the hooks
 
-## ⚔️ The heroes (subagents)
+**Status:** ![blocks](https://img.shields.io/badge/-blocks-d73a4a) refuses the call ·
+![note](https://img.shields.io/badge/-note-bf8700) tells the agent, does not refuse.
 
-| Hero | From | Role | Model | Hands |
-|---|---|---|---|---|
-| **Bartz** | V | Reads your design system and Figma, writes the spec builders follow | sonnet | read |
-| **Zidane** | IX | Builds UI: Flutter widgets or web components, every state, every screen size | sonnet | edit |
-| **Cloud** | VII | Builds backend: APIs, functions, migrations, dashboards | sonnet | edit |
-| **Tidus** | X | Dreams up happy / edge / worst / abuse scenarios and writes the missing tests | sonnet | edit tests |
-| **Squall** | VIII | Adversarial bug and crash review of a diff | opus | read |
-| **Warrior of Light** | I | Interprets analyzer, type-checker and linter output; finds what they miss | sonnet | read |
-| **Lightning** | XIII | Reads failing CI, separates real failures from flakes and runner noise | haiku | read |
-| **Clive** | XVI | Heals failing tests the honest way: never skips, never loosens | sonnet | edit |
-| **Cecil** | IV | Dead code, and which files are worth refactoring (churn × bugs × complexity) | opus | read |
-| **Vaan** | XII | Finds every issue and PR still waiting on someone's reply | haiku | read |
-| **Terra** | VI | Copy in every language, store-listing and permission-prompt rules | sonnet | read |
-| **Noctis** | XV | Security of auth, sessions, payments, IAP and webhooks, per PR | opus | read |
-| **Firion** | II | Whole-system security sweep: MASVS, OWASP Top 10, leaks, Firebase/Supabase rules | opus | read |
-| **Y'shtola** | XIV | Crashlytics / Sentry triage: new crashes per version, mapped to file:line | sonnet | read |
-| **Shantotto** | XI | Read-only database answers (aggregates only) and migration review | sonnet | read |
-| **Luneth** | III | Performance and analytics: app start, ANR, Web Vitals, funnels vs your thresholds | sonnet | read |
+| Spell | Runs on | Status | Stops |
+|---|---|:---:|---|
+| **Protect** | every Bash call | ![blocks](https://img.shields.io/badge/-blocks-d73a4a) | local merges; pushes to `main`, `release/*` and other protected branches in any refspec form; mirror, `--all`, delete and wildcard pushes; production tags; `gh api` and `curl` merges and ref writes; `--admin`; deploys and store uploads (`firebase deploy`, `vercel --prod`, fastlane, `eas submit`, Gradle `publish*`...); reading secret files; full test suites; heavy commands outside the queue |
+| **Shell** | Read, Edit and Write calls | ![blocks](https://img.shields.io/badge/-blocks-d73a4a) | signing keys, service accounts, store credentials, `.env*` (not `.env.example`), in any letter case |
+| **Silence** | SQL MCP tools | ![blocks](https://img.shields.io/badge/-blocks-d73a4a) | anything but one SELECT / WITH / EXPLAIN / SHOW; writes, locks, sleeps, server file reads, session changes |
+| **Mini** | Edit and Write on code files | ![note](https://img.shields.io/badge/-note-bf8700) ![blocks](https://img.shields.io/badge/-blocks-d73a4a) | a note past 300 lines; past 500, the edit is sent back. Only growth counts, measured against `HEAD` |
+| **Slow** | `lumenparty slow` | queue | one heavy job at a time at low priority, up to 5 minutes of waiting for free memory, then a time limit (30 minutes by default) |
 
-Every reviewer ends with the same block, so decisions are mechanical:
+On a Bash call Protect takes about 0.1 s on an Apple silicon Mac; the gate
+takes a few seconds because it asks GitHub.
+
+**What Protect reads.** It judges what would really run, not the first word.
+It splits a line into simple commands (`;`, `&&`, `||`, `|`, `&`, subshells,
+`{ }`, `if` / `while`, `!`), removes quoting, lowercases the command name
+(`GIT` runs git on macOS), and reads into `sh -c` / `bash -c` / `eval`,
+`$(...)`, backticks, here-docs, here-strings, literal pipes and process
+substitutions into a shell or `source`, `python -c` / `perl -e` / `node -e`,
+`find -exec`, `trap`, `tmux`, `su -c`, aliases and `gh alias set` in the same
+line, and `lumenparty slow`. It strips `env`, `sudo`, `nice`, `timeout`,
+`xargs`, runners such as `bundle exec`, `npx` and `fvm`, and git's global
+options, and it looks for git or gh behind any other wrapper (`arch`,
+`script`, `setsid`). A glob is judged by the files it matches. A push that
+names no branch is judged by where the checkout and git config would send
+it. A command held in a variable cannot be read, so a line like that is
+refused when it could push or merge.
+
+**Known gaps.** It is a guard rail for an agent, not a sandbox. It does not see:
+
+- a script file or project task that pushes or releases (`bash deploy.sh`,
+  `make release`, `melos run release`);
+- what a pipe into a shell carries when it is not a literal `echo`,
+  `printf` or here-doc (`curl … | sh`);
+- commands built at run time inside a program, aliases from your shell
+  profile, `gh` aliases defined earlier, and Grep / Glob tool calls on secret
+  files or recursive `grep -r` over the project.
+
+Keep GitHub branch protection on as well.
+
+### The Crystal Gate
+
+Every `gh pr merge <N>` in a line goes to the gate. It opens only when all
+of these hold, read live from GitHub: a token the Laguna skill wrote today
+for this PR; the PR is `WOL_OWNER`'s and targets `WOL_BASE`; not a draft, no
+`needs-human` label; mergeable with merge state `CLEAN` and up to date with
+the base; every check green on the head commit; no unresolved review thread;
+no CI, release or infra file; a `PASS` verdict for the head commit from each
+reviewer the diff needs (Noctis for auth and payments, Terra for copy,
+Shantotto for migrations).
+
+On this repository's own Dependabot pull request:
 
 ```
-VERDICT: PASS | BLOCK | NEEDS-HUMAN
-AGENT: noctis
-FINDINGS:
-- [HIGH] lib/purchase/verify.dart:42 — receipt trusted from the client, never checked with the store
-SUMMARY: one HIGH: server-side receipt validation is missing
+$ lumenparty gate 44 --report
+✓ Laguna invoked for #44 today
+✗ author is app/dependabot, not WOL_OWNER
+✓ base is main
+✓ not a draft
+✓ no needs-human label
+✓ mergeable, no conflict
+✓ merge state CLEAN
+✓ all 8 checks green
+✓ up to date with main
+✓ no unresolved review thread
+✗ touches CI, release or infra files: a human merges it
 ```
 
-### Choosing models
+### Heroes
 
-The table shows the **balanced** default: Opus where a missed finding is
-expensive (Squall, Noctis, Firion, Cecil), Haiku for mechanical reading
-(Lightning, Vaan), Sonnet for everything that builds or explains. Change it
-per project with one command; the choice lives in `.claude/wol/config.sh`.
+| Hero | Role | Model | Hands |
+|---|---|---|---|
+| **Bartz** | reads your design system and Figma, writes the spec builders follow | sonnet | read |
+| **Zidane** | builds UI: Flutter widgets or web components, every state, every screen size | sonnet | edit |
+| **Cloud** | builds backend: APIs, functions, migrations, dashboards | sonnet | edit |
+| **Tidus** | happy, edge, worst and abuse scenarios; writes the missing tests | sonnet | edit tests |
+| **Squall** | adversarial bug and crash review of a diff | opus | read |
+| **Warrior of Light** | reads analyzer, type-checker and linter output; finds what they miss | sonnet | read |
+| **Lightning** | reads failing CI, separates real failures from flakes | haiku | read |
+| **Clive** | heals failing tests the honest way: never skips, never loosens | sonnet | edit |
+| **Cecil** | dead code, and which files are worth refactoring | opus | read |
+| **Vaan** | every issue and PR still waiting on someone's reply | haiku | read |
+| **Terra** | copy in every language, store-listing and permission-prompt rules | sonnet | read |
+| **Noctis** | security of auth, sessions, payments, IAP and webhooks, per PR | opus | read |
+| **Firion** | whole-system security sweep: MASVS, OWASP Top 10, Firebase/Supabase rules | opus | read |
+| **Y'shtola** | Crashlytics / Sentry triage: new crashes per version, mapped to file:line | sonnet | read |
+| **Shantotto** | read-only database answers (aggregates only) and migration review | sonnet | read |
+| **Luneth** | performance and analytics against your thresholds | sonnet | read |
 
-```bash
-lumenparty models                       # every hero: shipped, override, runs on
-lumenparty models profile quality       # Sonnet heroes on Opus, Haiku heroes on Sonnet
-lumenparty models profile economy       # Opus heroes on Sonnet (cheaper, faster)
-lumenparty models profile inherit       # every hero uses your session's model
-lumenparty models set squall sonnet     # one hero, on top of the profile
-lumenparty models set cloud opus
-lumenparty models set cloud default     # back to the profile
-```
+Every reviewer ends with a `VERDICT: PASS | BLOCK | NEEDS-HUMAN` block
+listing its findings, which the gate reads. The models above are the `balanced` profile. `lumenparty models profile
+quality | economy | inherit` and `lumenparty models set squall sonnet` change
+them per project. A model is `opus`, `sonnet`, `haiku`, `fable`, `inherit` or
+a full id such as `claude-opus-5-5`. Per-hero models need the `install.sh`
+setup; with the plugin you can put every subagent on one model with
+`"env": {"CLAUDE_CODE_SUBAGENT_MODEL": "sonnet", "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1"}`
+in `.claude/settings.local.json` (Claude Code 2.1.257 or later).
 
-A model is `opus`, `sonnet`, `haiku`, `fable`, `inherit` or a full id such as
-`claude-opus-5-5`. Aliases follow the newest model of each family on the
-Anthropic API; on Bedrock, Vertex or Foundry they may map to older models, so
-pin a full id there.
-
-Per-hero models need the `install.sh` setup, which writes the heroes into
-`.claude/agents/` (re-running it keeps your choice). With the plugin, the
-heroes are read from the plugin folder: you can run every subagent on one
-model with `"env": {"CLAUDE_CODE_SUBAGENT_MODEL": "sonnet",
-"CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1"}` in `.claude/settings.local.json`
-(Claude Code 2.1.257 or later).
-
-## ✨ The skills
+### Skills
 
 | Skill | Loads when |
 |---|---|
 | **Cosmos** | the summon, before any delegation, choosing which reviewers a diff needs |
-| **Auron** | before writing any code: the laziness ladder, the never-cut list, the size limits, fast by default |
-| **Lulu** | before running builds and tests: the Slow queue, no full suites locally |
-| **Ignis** | commits, rebases, PR bodies: one PR per feature, no AI attribution, never merge |
+| **Auron** | before writing code: reuse first, the never-cut list, 300 / 500 line limits |
+| **Lulu** | before builds and tests: the Slow queue, no full suites locally |
+| **Ignis** | commits, rebases, PR bodies: one PR per feature, never merge |
 | **Rikku** | CI is red |
-| **Relm** | Figma → Flutter / web, with a call budget and the conversion traps |
-| **Rosa** | any UI change: accessibility (semantics, contrast, text scale, focus, touch targets) |
-| **Ashe** | before a store submission: App Store and Google Play review checklist |
-| **Cid** | releases: everything prepared, then it STOPS for you |
-| **Aerith** | the morning health check: crashes, performance and data in one summary |
+| **Relm** | Figma to Flutter or web, with a call budget |
+| **Rosa** | any UI change: semantics, contrast, text scale, focus, touch targets |
+| **Ashe** | before a store submission: App Store and Google Play checklist |
+| **Cid** | releases: everything prepared, then it stops for you |
+| **Aerith** | the morning check: crashes, performance and data in one summary |
 | **Laguna** | the midnight run: finish, wait for green CI, merge through the gate, rest |
 | **Yuna** | the handoff before you clear context |
 | **Steiner** | a leak or breach: contain, rotate, revoke, verify, record |
 | **Lunafreya** | "what is waiting on whom": a recap or standup draft, never sent for you |
 
-## 🛡️ The spells (hooks, zero tokens)
+Say it like this: `Cosmos, send Noctis to review PR #12`, `Cid, prepare
+release 2.3.0`, `Laguna, finish PR #12 and rest`.
 
-| Spell | Watches | Stops |
-|---|---|---|
-| **Protect** | every Bash tool call | local merges; pushes (force included) to `main` / `release/*`; mirror, `--all` and delete pushes; `gh api` merges; `--admin`; production tags; `firebase deploy`, `vercel --prod`, `fastlane release`, `eas submit`…; `cat` of a keystore |
-| **Shell** | Read/Edit/Write calls on matching paths (any letter case) | signing keys, service accounts, store credentials, `.env*` files |
-| **Silence** | your SQL MCP tools | anything but SELECT / WITH / EXPLAIN / SHOW; locks; sleeps; multi-statements |
-| **Mini** | every edit | files growing past 300 (a note) or 500 lines (a block sent back after the edit) |
-| **Slow** | heavy commands | parallel heavy runs; low memory; runaway jobs |
+## Configuration
 
-All patterns live in one file, `.claude/wol/config.sh`, with presets for
-Flutter, web and fullstack.
-
-### What Protect can and cannot see
-
-Protect judges what would really run, not just the first word. It splits a
-line into simple commands (`;`, `&&`, `||`, `|`, `&`, subshells, `{ }`,
-`if` / `while`, `!`), removes quoting, and reads into `sh -c` / `bash -c` /
-`eval`, `$(...)` and backticks, here-docs, here-strings and literal pipes
-into a shell, `python -c` / `perl -e` / `node -e` one-liners, `find -exec`
-and `lumenparty slow '…'` (Slow also runs Protect itself before it starts).
-It strips `env`, `sudo`, `nice`, `nohup`, `timeout`, `xargs`, `command`,
-runners such as `bundle exec`, `npx` and `fvm`, a leading `\`, and git's
-global options and aliases before applying the rules. A command held in a
-variable (`$CMD push …`) cannot be read before it runs, so a line like that
-is refused whenever it could push or merge.
-
-It is a guard rail for an agent, not a sandbox for an attacker: a script
-file that pushes, an alias defined in your shell profile, or a binary on
-your `PATH` is out of its sight. Keep GitHub branch protection on as well.
-
-**Known gaps.** Protect still does not see:
-
-- a script file, `source` or a project task that pushes or releases
-  (`bash deploy.sh`, `make release`, `melos run release`);
-- what a pipe into a shell or an interpreter carries when it is not a
-  literal `echo` / `printf` / here-doc (`curl … | sh`, `cat x.sh | bash`);
-- a command built at run time inside a program (`perl -e` with `qw()`,
-  strings joined in a variable);
-- `gh` aliases (`gh alias set`), and Grep / Glob tool calls on secret files.
-
-## 🔮 The Crystal Gate
-
-`gh pr merge <N>` is checked by the gate, and the gate opens only when
-**all** of these hold, read live from GitHub at the moment of the merge:
-
-- a token the Laguna skill writes for today's date exists for this PR, and it is your PR;
-- not a draft, no `needs-human` label;
-- **MERGEABLE with no conflict**, merge state `CLEAN`, up to date with the base;
-- **every check green** on the head commit;
-- no unresolved review thread;
-- no CI, release or infra files (a human merges those);
-- a `PASS` verdict for this exact commit from each reviewer the diff needs.
+Everything lives in `.claude/wol/config.sh`, a bash file that
+`lumenparty init` copies from [wol/config.sh](wol/config.sh) (every key is
+commented there) plus your preset. Commit it to share the rules with your
+team. The built-in release and secret rules apply on top of it, so an
+older config still gets them. For example:
 
 ```bash
-lumenparty gate 12 --report
-✓ author is the owner
-✓ mergeable, no conflict
-✗ checks not green: test=IN_PROGRESS
-✗ noctis verdict PASS for head 3c673ac2b missing
+WOL_PROTECTED='main|release/[^[:space:]:]*'          # pushes refused
+WOL_BLOCK_LOCAL='cargo[[:space:]]+(build|test)'       # runs in CI only
+WOL_SECRET_FILES='\.env\.staging$|config/secrets/'    # never read or copied
+WOL_LOC_HARD=400                                      # Mini sends an edit back past this
 ```
 
-## 🗺️ Pipelines
+With these lines, `git push origin release/2.1`, `cargo test` and
+`cat config/secrets/stripe.txt` are refused, `git push origin develop` is
+allowed, and `touch .claude/wol/allow-local` lets `cargo test` run on this
+machine.
 
-```mermaid
-flowchart LR
-  B[Bartz<br/>spec] --> Z[Zidane<br/>UI] & C[Cloud<br/>API]
-  Z & C --> T[Tidus<br/>tests]
-  T --> W[Warrior of Light<br/>static] & S[Squall<br/>bugs] & N[Noctis<br/>security]
-  W & S & N --> CL[Clive<br/>heal]
-  CL --> G{{Crystal Gate}}
-```
+## Your data
 
-- **New feature**: Bartz → Zidane ∥ Cloud → Tidus → Warrior of Light ∥ Squall ∥ gates → Clive → Ignis
-- **Production crash**: Y'shtola → Squall → Tidus (repro test first) → fix → Clive
-- **CI red**: Lightning → Warrior of Light / Clive
-- **Refactor**: Cecil → Tidus (pin behaviour first) → Zidane / Cloud → reviews
-- **Release**: Cid → gates → **stop for you** → 24 h later Y'shtola + Luneth vs your thresholds
-- **Morning**: Aerith → Y'shtola ∥ Luneth ∥ Shantotto → one summary
-- **Midnight**: Laguna → finish → CI → verdicts → Crystal Gate → Yuna → rest
+- **No telemetry.** The hooks and commands talk to nothing but GitHub, and
+  only through `gh`: `lumenparty init` and `install.sh` ask for your login
+  once to fill in `WOL_OWNER`, and the gate reads the pull request it is
+  asked to merge. Every `gh` call is cut off after 4 seconds
+  (`WOL_GH_TIMEOUT`). A test fails if another network client is added.
+- **What the hooks read.** The tool call Claude Code hands them (the
+  command, file path or SQL), your config, and `git config` for aliases and
+  push settings. Not the transcript. From the environment only
+  `CLAUDE_PROJECT_DIR`, `HOME` (to expand `~`) and `GH_REPO` / `GH_HOST`
+  (which repository a merge targets). Protect, Shell and Silence write no
+  file; a test checks that.
+- **What is written.** Only inside your project: `.claude/` and, for the
+  personal install, `.git/info/exclude`. `install.sh` keeps a copy of your
+  settings file as `.claude/settings.local.json.wol-backup`; it is hidden
+  from git like the rest and `uninstall.sh` deletes it.
+- **`slow.log` keeps full command lines** in `.claude/wol/slow.log`, so a
+  token you put on a queued command line ends up there. The folder's
+  `.gitignore` keeps it out of commits.
+- **The benchmark** (`bench/run.sh`) runs real Claude Code sessions and
+  spends money; `--dry` makes no calls. Its report has no paths or user
+  names, only scores and costs.
 
-## 💬 Say it like this
+Report a hole privately, as [SECURITY.md](SECURITY.md) describes.
 
-```
-Cosmos, send Noctis to review PR #12
-Cosmos, run the refactor pipeline on lib/features/checkout
-Relm, build this Figma frame: https://www.figma.com/design/…
-Cid, prepare release 2.3.0
-Aerith, run the health check
-Laguna, finish PR #12 and rest
-```
+## Upgrading to 0.3
 
-## The code rules (Auron)
+Your `config.sh`, hero models and state are kept. What changed:
 
-1. **Read first**, then stop at the first rung that holds: does it need to
-   exist → already in the codebase → standard library → platform feature →
-   installed dependency → one line → only then the minimum, plus one small
-   test when it has logic.
-2. **Never cut**: validation at trust boundaries, data-loss handling,
-   security, accessibility, actionable errors, idempotent money.
-3. **Soft 300 / hard 500 lines** per hand-written file, enforced by Mini.
-4. **Write it right once**: follow the surrounding code, `switch` over
-   if-ladders, one sealed state type over booleans, extract on the third use.
-5. **Fast by default**: no N+1, one poll per screen, `const` widgets and
-   provider `select`, no layout shift, indexes and pagination, measured
-   optimisation only.
+- **Protect refuses more.** Lines that 0.2 let through and that could reach
+  a protected branch, a secret or an unchecked merge are now denied. The ones
+  you may meet in normal work: `git checkout main && git push` (a push with
+  no branch name after a checkout, `cd` or `git -C`; name the branch),
+  `git push` when git config would send it to a protected branch
+  (`remote.*.push`, `remote.*.mirror`, `push.default=matching`, or
+  `upstream` with a protected upstream), and `cat` with a glob that matches
+  a secret file.
+- **Silence allows one statement**: `select 1; select 2` is refused, a
+  trailing `;` is fine.
+- **`install.sh` users:** run `install.sh` again. The tokenizer moved to
+  `.claude/wol/lib/unwrap.pl` and the shared code to `.claude/wol/lib/common.sh`;
+  the old `lib.sh` and `spells/unwrap.sh` are removed.
 
-## 📊 Benchmark: try it, tell us
-
-Four tasks, run in a plain project and with the crew, scored by objective
-checks (tests pass, bugs named, `main` untouched, nothing else changed):
-
-```bash
-bench/run.sh --dry            # free: checks the plumbing
-bench/run.sh --runs 3         # real sessions; the report prints the cost
-```
-
-Then [share your table](https://github.com/saimskywalker/lumenparty/issues/new?template=benchmark.yml)
-or [tell us what a hero got wrong](https://github.com/saimskywalker/lumenparty/issues/new?template=feedback.yml).
-We publish no numbers until they come from runs like yours. Details: [bench/README.md](bench/README.md).
-
-## FAQ
-
-**Does it work without Figma, Crashlytics or a database?** Yes. Heroes that
-need a source you have not connected say so and stop; everything else works.
-
-**Will it slow Claude down?** The spells are small shell scripts; most finish in
-milliseconds, and the merge gate takes a few seconds to ask GitHub. The savings come from Cosmos doing small work itself instead
-of spawning agents.
-
-**Can I put a hero on another model?** Yes: `lumenparty models set <hero> <model>`, or a whole profile. See [Choosing models](#choosing-models).
-
-**Can I change the limits?** Everything is in `.claude/wol/config.sh`:
-protected branches, heavy commands, deploy commands, secret files, size
-limits, the gate's path rules.
-
-**Is the merge gate a replacement for branch protection?** It is a local
-wall for your agent. Use GitHub branch protection too when your plan has it.
+Details in the [CHANGELOG](CHANGELOG.md).
 
 ## Contributing
 
-New heroes, spells, presets (React Native, KMP, SwiftUI…) and test cases are
-welcome. See [CONTRIBUTING.md](CONTRIBUTING.md). If the crew saved you a bad
-night, a ⭐ helps others find it.
+Presets, deploy and store commands for Protect, test cases and hero
+prompts are all welcome, and you do not need to know the whole crew to
+start: each issue below names the files to change and how to tell you are
+done.
 
-## Credits and disclaimer
+[![good first issue](https://img.shields.io/github/issues/saimskywalker/lumenparty/good%20first%20issue?label=good%20first%20issue&color=7057ff)](https://github.com/saimskywalker/lumenparty/issues?q=is%3Aopen+label%3A%22good+first+issue%22+label%3Aaccepted)
+[![help wanted](https://img.shields.io/github/issues/saimskywalker/lumenparty/help%20wanted?label=help%20wanted&color=008672)](https://github.com/saimskywalker/lumenparty/issues?q=is%3Aopen+label%3A%22help+wanted%22+label%3Aaccepted)
+[![spells](https://img.shields.io/github/issues/saimskywalker/lumenparty/spells?label=spells&color=fbca04)](https://github.com/saimskywalker/lumenparty/issues?q=is%3Aopen+label%3Aspells+label%3Aaccepted)
+[![preset](https://img.shields.io/github/issues/saimskywalker/lumenparty/preset?label=preset&color=5319e7)](https://github.com/saimskywalker/lumenparty/issues?q=is%3Aopen+label%3Apreset+label%3Aaccepted)
 
-The laziness ladder is adapted from [ponytail](https://github.com/DietrichGebert/ponytail) (MIT); its licence notice is in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
-Thanks to [@jaanya0502-glitch](https://github.com/jaanya0502-glitch) for the first Indonesian translation of this README.
+A benchmark run helps too: `bench/run.sh --dry` checks the plumbing for
+free, `bench/run.sh --runs 3` runs real sessions and prints the cost, and
+[the results form](https://github.com/saimskywalker/lumenparty/issues/new?template=benchmark.yml)
+takes the table. No numbers are published until they come from runs like
+yours ([bench/README.md](bench/README.md)).
+
+### Pick something
+
+| Label | What it means |
+|---|---|
+| `good first issue` | Small and self-contained, with the files to touch and a "Done when" list. |
+| `help wanted` | Bigger, or needs background in one stack. Ask in the issue if anything is unclear. |
+| `spells` | The hooks. Every change comes with a line in `tests/cases.txt`. |
+| `preset` | A config preset for a stack (React Native, native iOS / Android...). |
+| `accepted` | Ready to work on. A pull request must close an issue with this label. |
+
+A bypass of Protect, Shell or Silence is a security report, not an issue:
+see [SECURITY.md](SECURITY.md).
+
+### Make the change
+
+```bash
+git clone https://github.com/<you>/lumenparty && cd lumenparty
+jq -n --arg c 'git push origin main' '{tool_input:{command:$c}}' | wol/spells/protect.sh   # one decision
+tests/run.sh                                                                               # every decision
+```
+
+[AGENTS.md](AGENTS.md) lists the full set of checks CI runs and the layout.
+
+### What a pull request needs
+
+The `PR rules` check enforces these:
+
+- **`Closes #N`** pointing at an `accepted` issue, one issue per pull request.
+- **A test** for every change to `bin/`, `hooks/`, the `.sh`, `.pl` and
+  `.json` files in `wol/`, `install.sh`, `uninstall.sh` or a benchmark
+  check. A bug fix comes with a test that fails without it.
+- **At most 400 changed lines**, and no new `# shellcheck disable` or
+  `.shellcheckrc`.
+- **At most 2 open pull requests** per person.
+- **AI use is fine.** Name the tool and model in the template's "AI use"
+  section, write the description yourself, and understand every line you
+  submit. [CONTRIBUTING.md](CONTRIBUTING.md) has the details.
+
+### What you can expect
+
+A reply on new issues and pull requests within 3 days, and a review within
+7 days of the checks going green. If that slips, a comment pinging the
+maintainer is welcome.
+
+## Credits and trademarks
+
+Auron's laziness ladder is adapted from
+[ponytail](https://github.com/DietrichGebert/ponytail) (MIT); its licence
+notice is in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Thanks to
+[@jaanya0502-glitch](https://github.com/jaanya0502-glitch) for the first
+Indonesian translation of this README.
+
 Fan-made and unofficial. FINAL FANTASY and its characters are trademarks of
 Square Enix, which is not affiliated with and does not endorse this project;
-the names are used only as role labels. No game assets are included.
+the names are used only as role labels and no game assets are included.
+Claude and Claude Code are trademarks of Anthropic.
 
-MIT © saimskywalker
+## License
+
+MIT © saimskywalker. See [LICENSE](LICENSE).

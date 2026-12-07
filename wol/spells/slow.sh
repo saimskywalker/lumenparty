@@ -9,7 +9,7 @@
 # logs start, end, exit code, duration and the lowest free memory.
 set -uo pipefail
 # shellcheck source=/dev/null
-source "$(dirname "$0")/../lib.sh"
+source "$(dirname "$0")/../lib/common.sh"
 ROOT="$PROJECT"
 wol_state; LOCK="$STATE/heavy.lock"; LOG="$STATE/slow.log"
 [[ $# -ge 1 ]] || { echo "usage: slow.sh '<command>'" >&2; exit 2; }

@@ -35,6 +35,31 @@ want deny bash $'git push origin \\\nmain'
 want allow bash $'cat <<\'EOF\' > notes.md\ngit push origin main\nEOF'
 # an alias from the repository's git config
 git -C "$T" config alias.zz push; want deny bash 'git zz origin main'; git -C "$T" config --unset alias.zz
+# a shell alias set in the same line (bash runs it once expand_aliases is on)
+want deny bash $'shopt -s expand_aliases\nalias p=\'git push origin main\'\np'
+# a glob is judged by the files it matches
+mkdir -p "$T/android"; touch "$T/android/key.properties" "$T/.env"
+want deny bash 'cat android/key.propertie?'
+want deny bash 'cat android/*.properties'
+want deny bash 'cat .en?'
+want deny bash 'cat < android/KEY.*'
+want allow bash 'cat *.md'
+want allow bash 'ls .e*'
+rm -rf "$T/android" "$T/.env"
+# a push without a branch name goes where the repository's git config says
+git -C "$T" config remote.origin.push HEAD:refs/heads/main; want deny bash 'git push origin'
+want allow bash 'git push origin feature/login'; git -C "$T" config --unset remote.origin.push
+git -C "$T" config push.default matching; want deny bash 'git push'; git -C "$T" config --unset push.default
+git -C "$T" config push.default upstream; git -C "$T" config branch.feature/login.merge refs/heads/main
+want deny bash 'git push origin HEAD'
+git -C "$T" config --unset push.default; git -C "$T" config --unset branch.feature/login.merge
+git -C "$T" config remote.origin.mirror true; want deny bash 'git push origin'; git -C "$T" config --unset remote.origin.mirror
+want allow bash 'git push origin'
+# the shell's working folder counts: a worktree on main (hook input "cwd")
+git -C "$T" branch main 2>/dev/null; git -C "$T" worktree add -q "$T.wt" main
+cwdecide() { jq -n --arg c "$1" --arg d "$T.wt" '{cwd:$d,tool_input:{command:$c}}' | "$S/protect.sh" | jq -rs '.[0].hookSpecificOutput.permissionDecision // "allow"'; }
+if [[ "$(cwdecide 'git push origin HEAD')" == deny && "$(cwdecide 'git status')" == allow ]]; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL push from a worktree on main"; fi
+git -C "$T" worktree remove --force "$T.wt"
 # every gh pr merge in a line is gated, for this repository only (stub gate: #1 passes)
 G="$T/.claude/wol/crystal/gate.sh"; cp "$G" "$G.real"; printf '#!/usr/bin/env bash\n[[ "$1" == 1 ]]\n' >"$G"
 git -C "$T" remote add origin git@github.com:acme/app.git
@@ -48,6 +73,9 @@ want deny bash 'GH_REPO=other/repo gh pr merge 1 --squash'
 want deny bash 'GH_HOST=ghe.example.com gh pr merge 1 --squash'
 want deny bash 'cd ../other && gh pr merge 1 --squash'
 want deny bash "lumenparty slow 'gh pr merge 2 --squash'"
+want deny bash 'Gh pr merge 2 --squash'
+want allow bash 'gh pr -R acme/app merge 1 --squash'
+want deny bash 'gh pr -R acme/app merge 2 --squash'
 mv "$G.real" "$G"; git -C "$T" remote remove origin
 
 # Mini: soft note at 301 lines, block at 501, nothing for an exempt file
@@ -97,7 +125,9 @@ ok "quality moves sonnet to opus, haiku to sonnet" "[[ \$(mod cloud) == opus && 
 M set cloud claude-sonnet-5-5 >/dev/null
 ok "a per-hero override wins over the profile" "[[ \$(mod cloud) == claude-sonnet-5-5 && \$(mod zidane) == opus ]]"
 ok "only the front matter changes" "[[ \$(grep -c '^model: ' '$T/.claude/agents/cloud.md') == 1 ]] && grep -q '^name: cloud' '$T/.claude/agents/cloud.md'"
+touch "$T/.claude/wol/lib.sh" "$T/.claude/wol/spells/unwrap.sh"   # the 0.2 layout
 "$SRC/install.sh" "$T" >/dev/null
+ok "a re-install drops the 0.2 layout" "[[ ! -e '$T/.claude/wol/lib.sh' && ! -e '$T/.claude/wol/spells/unwrap.sh' ]]"
 ok "a re-install keeps the choices" "[[ \$(mod cloud) == claude-sonnet-5-5 && \$(mod squall) == opus ]]"
 ok "an unknown model is refused" "! M set cloud gpt-4 2>/dev/null && [[ \$(mod cloud) == claude-sonnet-5-5 ]]"
 ok "an unknown hero is refused" "! M set nobody opus 2>/dev/null"
@@ -127,6 +157,34 @@ took=$(( $(date +%s) - t0 ))
 ok "hung gh: the gate denies in under 20 s (${took}s)" "[[ '$hung' == deny ]] && (( took < 20 ))"
 rm -rf "$FG"
 
+# Layout: hooks run spells only; wol/lib/ is sourced or called, never run
+# as a hook; entrypoints stop on unset variables; gh is the only network
+# client and goes through wol_gh in wol/; the guards write no file.
+none() { if [[ -z "$2" ]]; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL layout $1: $2"; fi; }
+none "hooks run spells only" "$(jq -r '.. | objects | .command? // empty' "$SRC/hooks/hooks.json" "$SRC/wol/install-hooks.json" | grep -Ev '/wol/spells/[a-z]+\.sh"?$')"
+none "wol/lib is not executable" "$(find "$SRC/wol/lib" -type f -perm -u+x)"
+none "entrypoints use set -u and pipefail" "$(cd "$SRC" && for f in bin/lumenparty wol/models.sh wol/spells/*.sh wol/crystal/*.sh install.sh uninstall.sh; do grep -Eq '^set -[a-z]*u[a-z]*o pipefail' "$f" || echo "$f"; done)"
+none "no network client but gh" "$(cd "$SRC" && grep -nE '(^|[;&|({]|\$\()[[:space:]]*(curl|wget|nc|ncat|telnet)[[:space:]]|/dev/tcp|IO::Socket|HTTP::Tiny|LWP::' bin/* wol/*.sh wol/lib/* wol/spells/*.sh wol/crystal/*.sh install.sh uninstall.sh)"
+none "gh only through wol_gh in wol/" "$(cd "$SRC" && grep -nE '(^|[;&|({]|\$\()[[:space:]]*gh[[:space:]]' wol/*.sh wol/lib/* wol/spells/*.sh wol/crystal/*.sh | grep -Ev '^[^:]+:[0-9]+:[[:space:]]*#|grep -E')"
+none "unwrap writes and runs nothing" "$(grep -nE '\b(system|qx|unlink|mkdir|rename|rmdir)[[:space:]]*\(|open\([^,]*,[[:space:]]*.(>|>>|\+<)' "$SRC/wol/lib/unwrap.pl")"
+mkdir -p "$T/android"; touch "$T/android/key.properties" "$T/.claude/wol/stamp"; sleep 1
+for c in 'git push origin main' 'cat android/key.*' 'git push origin' 'ls'; do decide bash "$c" >/dev/null; done
+decide read "$T/android/key.properties" >/dev/null; decide sql 'select 1' >/dev/null
+none "the guards write no file" "$(find "$T" -newer "$T/.claude/wol/stamp" -type f)"
+rm -rf "$T/android" "$T/.claude/wol/stamp"
+
+# pr-rules.yml: a file name or diff line from the PR is printed with workflow
+# commands stopped, so "::error::..." in a name is shown, not run.
+PRW="$(mktemp -d)"
+awk '/- name: No lint suppressions/{f=1; next} f && /- name:/{exit} f && /run: \|/{r=1; next} r{sub(/^          /, ""); print}' \
+  "$SRC/.github/workflows/pr-rules.yml" >"$PRW/step.sh"
+jq -n '[{filename: "::error title=Fake::x.sh", patch: "@@ -0,0 +1 @@\n+# shellcheck disable=SC2034"}]' >"$PRW/files.json"
+out="$(RUNNER_TEMP="$PRW" bash "$PRW/step.sh")"; rc=$?
+stop="$(grep -n '^::stop-commands::' <<<"$out" | cut -d: -f1)"; fake="$(grep -n 'title=Fake' <<<"$out" | cut -d: -f1)"
+tok="$(sed -n 's/^::stop-commands::\(.*\)$/\1/p' <<<"$out")"; resume="$(grep -nx "::${tok:-none}::" <<<"$out" | cut -d: -f1)"
+if [[ $rc == 1 && -n "$stop" && -n "$fake" && -n "$resume" ]] && (( stop < fake && fake < resume )); then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL pr-rules prints PR text with workflow commands on"; fi
+rm -rf "$PRW"
+
 # Benchmark checks: each one rejects the untouched fixture and accepts a
 # correct solution, so a score measures the task and not the checker.
 if command -v dart >/dev/null; then
@@ -154,8 +212,13 @@ else
   echo "skip: bench self-test needs dart"
 fi
 
+# Personal mode hides everything it writes, the settings backup included
+# (settings.local.json can hold tokens), and uninstall removes the backup.
+ok "personal install shows nothing to git" "[[ -f '$T/.claude/settings.local.json.wol-backup' && -z \$(git -C '$T' status --porcelain -uall -- .claude) ]]"
+
 # Uninstall leaves nothing of ours
 "$SRC/uninstall.sh" "$T" >/dev/null
+ok "uninstall removes the settings backup" "[[ ! -e '$T/.claude/settings.local.json.wol-backup' ]]"
 if [[ -e "$T/.claude/wol" ]] || ls "$T/.claude/agents/"*.md >/dev/null 2>&1 || jq -e '.hooks.PreToolUse // [] | length > 0' "$T/.claude/settings.local.json" >/dev/null; then
   fail=$((fail + 1)); echo "FAIL uninstall left files or hooks"
 else pass=$((pass + 1)); fi

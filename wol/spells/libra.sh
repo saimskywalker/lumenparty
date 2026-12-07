@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Libra — status: who holds the heavy queue, heavy processes, memory, recent runs.
+set -uo pipefail
 # shellcheck source=/dev/null
-source "$(dirname "$0")/../lib.sh"
+source "$(dirname "$0")/../lib/common.sh"
 if [[ "$(uname)" == Darwin ]]; then free="$(sysctl -n kern.memorystatus_level)%"
 else free="$(awk '/MemTotal/{t=$2}/MemAvailable/{a=$2}END{print int(a*100/t)}' /proc/meminfo)%"; fi
 echo "free memory: $free   local-only commands: $([[ -e "$STATE/allow-local" ]] && echo ALLOWED || echo blocked)"

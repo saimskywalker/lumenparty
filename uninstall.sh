@@ -12,13 +12,14 @@ for d in "$SRC"/skills/*/; do rm -rf "$C/skills/$(basename "$d")"; done
 if (( keep )); then find "$C/wol" -mindepth 1 -not -name config.sh -not -name thresholds.md -exec rm -rf {} + 2>/dev/null || true
 else rm -rf "$C/wol"; fi
 for S in "$C/settings.local.json" "$C/settings.json"; do
+  rm -f "$S.wol-backup"   # install.sh's copy from before it added hooks
   [[ -f "$S" ]] || continue
   jq 'if .hooks then .hooks |= (with_entries(.value |= map(select((.hooks // []) | map(.command // "") | any(test("\\.claude/wol/")) | not))) | with_entries(select(.value | length > 0))) else . end' \
     "$S" >"$S.tmp" && mv "$S.tmp" "$S"
 done
 ex="$(git -C "$dst" rev-parse --git-common-dir)/info/exclude"; [[ "$ex" = /* ]] || ex="$dst/$ex"
 if [[ -f "$ex" ]]; then
-  ours="$( { echo ".claude/wol/"; for f in "$SRC"/agents/*.md; do echo ".claude/agents/$(basename "$f")"; done
+  ours="$( { echo ".claude/wol/"; echo ".claude/settings.local.json.wol-backup"; for f in "$SRC"/agents/*.md; do echo ".claude/agents/$(basename "$f")"; done
              for d in "$SRC"/skills/*/; do echo ".claude/skills/$(basename "$d")/"; done; echo "# lumenparty (personal)"
              echo "# Warriors of Light (personal)"; } )"   # marker from before the rename
   grep -vxF -f <(echo "$ours") "$ex" >"$ex.tmp" || true; mv "$ex.tmp" "$ex"

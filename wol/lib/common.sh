@@ -1,11 +1,12 @@
 # shellcheck shell=bash
-# lumenparty — shared paths for every spell. Sourced, never run.
+# lumenparty — shared paths, config and built-in rules for every spell and
+# command. Sourced, never run.
 #   WOL      the code: <plugin root>/wol (plugin) or <project>/.claude/wol (install.sh)
 #   PROJECT  the project root
 #   STATE    the project's own config and runtime state: <project>/.claude/wol
 # Defaults come from $WOL/config.sh; the project's config.sh overrides them.
 # shellcheck disable=SC2034
-WOL="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+WOL="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 case "$WOL" in
   */.claude/wol) _wol_project="${WOL%/.claude/wol}" ;;
   *) _wol_project="$(git rev-parse --show-toplevel 2>/dev/null || pwd)" ;;
