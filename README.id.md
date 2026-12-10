@@ -248,12 +248,12 @@ terpisah yang melakukan push, alias di profil shell-mu, atau program di
 - tidak menyentuh file CI, rilis, atau infrastruktur (yang seperti itu di-merge manusia);
 - ada verdict `PASS` untuk commit ini dari setiap reviewer yang dibutuhkan diff-nya.
 
-Contoh nyata, pada pull request Dependabot di repositori ini:
+Contoh laporan untuk pull request yang dibuka akun lain:
 
 ```
-$ lumenparty gate 44 --report
-✓ Laguna invoked for #44 today
-✗ author is app/dependabot, not WOL_OWNER
+$ lumenparty gate 42 --report
+✓ Laguna invoked for #42 today
+✗ author is another-account, not WOL_OWNER
 ✓ base is main
 ✓ not a draft
 ✓ no needs-human label

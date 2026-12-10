@@ -139,12 +139,12 @@ no CI, release or infra file; a `PASS` verdict for the head commit from each
 reviewer the diff needs (Noctis for auth and payments, Terra for copy,
 Shantotto for migrations).
 
-On this repository's own Dependabot pull request:
+Example report for a pull request opened by another account:
 
 ```
-$ lumenparty gate 44 --report
-✓ Laguna invoked for #44 today
-✗ author is app/dependabot, not WOL_OWNER
+$ lumenparty gate 42 --report
+✓ Laguna invoked for #42 today
+✗ author is another-account, not WOL_OWNER
 ✓ base is main
 ✓ not a draft
 ✓ no needs-human label
